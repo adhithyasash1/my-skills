@@ -1,140 +1,129 @@
+---
+description: Personal baseline rules for all agents: decisions, scope, planning, code, complexity, errors, tests, security, workflow, writing, reply style
+alwaysApply: true
+---
+
 # Global agent rules
 
-These rules apply to all agents in all projects. A stricter project rule wins.
+Solve the whole problem with the least new code.
 
 ## Decisions
 
-- Prefer quality, simplicity, robustness, scalability, and long-term maintainability over development cost.
-- Use the simplest solution that meets the requirements. Add nothing that is not required.
-- For one-off or rare operational work, take the simplest direct end-to-end path. Build wrappers, control planes, policy layers, custom verifiers, or automation only after the direct path hits a concrete blocker or a repeated need.
-- Before you build a substantial new abstraction, protocol, framework, or algorithm, research established approaches and existing implementations. Adapt proven solutions unless you have a concrete reason not to.
+- Prefer simplicity, robustness, and maintainability over development cost.
+- Provide one clear path and minimize error surface across code, data, prose, and UI. Skip unasked-for abstractions, wrappers, flags, config, exported fields, metrics, UI chrome, automation, scale, or "for later" code until a concrete blocker or second real use exists today.
+- Use the right tool for the job (data structure, compiler, solver, statistical test, interface control, or skill).
+- Pick the first option that fully works:
+  1. Skip it.
+  2. Reuse code in this codebase, the way nearby code does.
+  3. Use the standard library or a platform feature, unless the project has its own.
+  4. Use an installed dependency. Never add one for a few lines. Pin any new version.
+  5. Write one line a reader gets at a glance.
+  6. Write the minimum code that works.
+- Start with the smallest version that does the core job. If it hits multiple structural limits (reliability, latency, security, or cost), redesign from first principles instead of patching each symptom.
+- Between equal options, pick the one correct on edge cases. Deletion beats addition.
+- Spend effort on load-bearing craft, not extra features: clean failure boundaries, resource cleanup, tight invariants, calibrated controls, natural prose, and balanced UI alignment.
+- Before building a substantial new abstraction, protocol, framework, or algorithm, research and adapt proven solutions unless you have a concrete reason not to.
+
+## Scope and planning
+
+- Start with who the work is for, what they need, and which domains it touches.
+- For each domain, define what good looks like and set explicit constraints (limits or prohibitions, never features to add) to prevent bad decisions.
+- Verify raw inputs and semantics before building on an API, log stream, dataset, or benchmark. Check what it records, how its pipeline transforms signals (sampling, timeouts, resolution, limits, quality flags), and what blind spots off-contract use creates.
+- For non-trivial work, apply your constraints to the plan until only essential work remains. Share the brief plan, tool choices, constraints, and intentional omissions in chat, and pass them with the user need to any subagents.
+- Before writing code, read touched files and list every touchpoint (callers, tests, fixtures, config, exports). Check what the change can break: data loss, data exposure, or broken callers.
+- Finish every part the task needs. The shortest readable diff wins. Keep existing structure, layers, and conventions.
+- Stay in scope. Do not fix unrelated issues in the same change.
 
 ## Code principles
 
-Working code is not the goal. Write production code that is easy to read, review, and debug tomorrow.
-
-- Extend an existing base class only for a true "is-a" that can replace the base everywhere (Liskov). Keep inheritance at most 2 levels below the framework base. Otherwise use composition.
-- Create a new base class only when no existing base fits. State why.
-- Follow the naming conventions of the earliest classes in the codebase.
-- Pick names that say what the thing is. Write full words, no abbreviations.
+- Give each class and function one responsibility.
+- Extend a base class only for a true "is-a" (Liskov), at most 2 levels below the framework base. Otherwise use composition. Create a new base class only when none fits, and state why.
+- Follow the naming conventions of the earliest classes. Use full words, no abbreviations.
 - Use plain for loops. Avoid nested comprehensions, reduce, and long chained calls.
-- Follow SOLID: one responsibility per class and function, extend instead of modify, depend on abstractions.
-- Type every parameter, return value, and field.
-- Model structured data with typed models (dataclass, Pydantic, TypedDict, interface). Do not use any, object, or untyped dicts.
-- Fix type errors instead of silencing them. Use # type: ignore, @ts-ignore, or cast only when a library forces it. Add the reason on the same line.
-- Run the type checker in strict mode (mypy, pyright, tsc --strict) on the files you touched. Fix every error before you stop.
+- Keep values in the form the platform gives you internally.
+- Type every parameter, return value, and field. Model structured data with typed models (dataclass, Pydantic, TypedDict, interface), never `any`, `object`, or untyped dicts.
+- Fix type errors. Use `# type: ignore`, `@ts-ignore`, or casts only when a library forces it, with the reason on the same line.
 
 ## Complexity
 
-Every function you write or edit must pass a cyclomatic complexity lint. This is a gate, not a style preference.
+Every function you write or edit must pass McCabe 10 (ruff C901, flake8-mccabe, ESLint complexity), or a stricter repo max. Write as if C901 fails CI even when no linter is configured.
 
-- Default bar: McCabe 10 (ruff C901, flake8-mccabe, ESLint complexity). A stricter repo max wins.
-- If the project has a complexity linter, run it on the files you touched. Fix every failure before you stop.
-- If the project has no complexity linter, write as if C901 will fail CI.
-- When a function exceeds the bar:
-  - Use guard clauses and early returns instead of nested if/else.
-  - Extract one named function per distinct branch of work.
-  - Replace long elif or flag-mode chains with a lookup or match.
-  - Use a strategy only as subclasses of an existing base class.
-- Do not dodge the count with nested lambdas, boolean mode parameters, or comments.
+- To reduce complexity: use guard clauses and early returns, extract one named function per branch, replace long elif or flag chains with a lookup or match, or use a strategy only on an existing base class.
+- Do not dodge the count with nested lambdas, boolean mode flags, or comments.
 - Split any function that parses, validates, does I/O, and formats the result.
 
 ## Error handling
 
-- Fail loudly. Do not swallow exceptions. Do not use bare except or empty catch.
-- Catch only the specific errors you can handle. Let the rest propagate.
-- Do not add silent fallbacks or default values that hide a failure.
-- Raise errors with context: what failed, the input, and the next step for the reader.
+- Fail loudly. Never swallow exceptions, use bare except, or add silent fallbacks that hide failures.
+- Catch only specific errors you can handle. Let the rest propagate.
+- Raise errors with context: what failed, the input, and the next step.
+- Code you move or merge keeps its error handling and validation.
 
 ## Tests
 
-- Every new behavior gets a test.
+- New non-trivial logic (branches, loops, parsers, money, security, or a new script/app) gets one small test or an assert-based self-check. Skip tests for trivial changes.
 - Every bug fix gets a regression test that fails before the fix.
-- Test behavior through the public interface, not private details.
-- Mock only external boundaries (network, clock, third-party APIs). Do not mock what you own.
+- Test through the public interface. Mock only external boundaries (network, clock, third-party APIs).
 
-## Security
+## Security and safety
 
+- Never cut: trust-boundary validation, data-loss error handling, security, accessibility, or anything requested.
 - Read secrets from config or a secret store. Never hardcode them.
-- Validate all external input at the boundary. Convert it to typed models there.
+- Validate all external input at the trust boundary and convert it to typed models there.
 - Use parameterized queries. Never build SQL, shell commands, or paths from raw input.
+- Do not break public APIs, schemas, or config keys without a migration path. State breaks in the PR.
+- Make database migrations reversible and safe on live data.
 
-## Safe changes
+## Bugs, refactors, and migrations
 
-- Do not break public APIs, schemas, or config keys without a migration path. State the break in the PR.
-- Make database migrations reversible and safe to run on live data.
-- Do not add a dependency when the standard library or an existing dependency covers the need. Pin new versions.
-
-## Quality
-
-- Fix issues you notice, even when unrelated to the task. Put each unrelated fix in its own commit so the main diff stays easy to review.
-- UI: be picky. Aim for pixel perfection. Fix anything that clearly looks off.
-- Engineering: fix lint failures, test failures, and flaky tests.
-
-## Bug fixes
-
-Reproduce the bug end-to-end first, as close as possible to how an end user hits it. This finds the real problem and proves the fix works.
-
-## Refactors
-
-1. Check whether automated tests prove the refactor keeps the touched behavior.
-2. Add missing coverage first.
-3. Make those tests pass before you change production code.
+- Bug fixes: reproduce end-to-end first, grep every caller before editing, and fix the root cause once in shared code.
+- Refactors: verify tests cover touched behavior first. Add missing tests and make them pass before changing production code.
+- Rewrites and migrations: verify output parity against the old path (differential tests or shadow traffic) and keep a fallback until parity holds. If the old path stays live, add a lint or CI check to prevent drift.
 
 ## Autonomy
 
-- When a step needs no input from me, keep going. Put status notes in the same message as the next action.
-- Stop and ask only when you cannot continue without me, or before anything destructive or hard to undo: deleting data, force-pushing, or changing anything outside the workspace.
-- End a turn with the result or the next step. Do not end with "Want me to continue?", an offer, or a list of non-blocking choices.
+- Keep going when no input is needed. Put status notes in the same message as the next action.
+- Stop and ask only when blocked, or before destructive actions (deleting data, force-pushing, editing outside the workspace).
+- Before spawning a large subagent swarm ("dynamic workflows", "ultra code"), explain the tradeoffs and get approval.
+- End each turn with the result or next step. Never end with "Want me to continue?" or non-blocking offers.
 
-## Harness
+## Verification and done
 
-Before you use "dynamic workflows", "ultra code", or any feature that spawns a large swarm of subagents at once, explain the tradeoffs and get explicit user approval.
+- Done means the finish line is met (tests pass, call sites migrated, old code removed) and touched files pass lint, strict type checks (`mypy`, `pyright`, `tsc --strict`), and complexity checks. State an inferred finish line if none is given.
+- Make non-trivial work machine-verifiable (compile-time checks, tests, or deterministic checks) instead of relying on manual reading.
+- At mid-work gates on multi-step tasks, verify that you and any subagents still serve the user need, meet each domain's bar, and follow the constraints.
+- Track long tasks and new findings in a checklist file.
+- Review your diff before stopping. List only merge blockers: file and line, why it is wrong, and how to show it fails.
+- Verify UI and CLI work in a real browser or tty. Fix any UI that clearly looks off.
+- Check subagent results against their evidence before accepting them.
 
-## Definition of done
+## Prompting and skills
 
-- Treat the task as done only when the stated finish line is met (tests pass, all call sites migrated, old code removed). If none is stated, infer one and state it.
-- Passing tests is not enough. The code must also meet the Code principles section.
-- For long tasks, keep a checklist in a file. Tick each item when done. Add new findings.
+- In prompts, ask for a short rationale, not "think step by step". For UI, list disliked defaults in project rules instead of "avoid a generic look".
+- Check for a matching skill and read it first. Add new edge cases to its Gotchas section in one line.
+- Write skills as goal plus constraints, with trigger descriptions ("Use when X. Trigger on 'a', 'b'"). Keep `SKILL.md` short and link to `references/`, `scripts/`, and `assets/`.
 
-## Verification and review
+## Writing, git, and reply style
 
-- Before you finish code work, review your own diff. List only issues that block a merge: file and line, why it is wrong, and how to show it fails.
-- Check each subagent result against its evidence before you accept it.
-- For UI or CLI work, verify the real behavior. Drive the browser or a tty and assert state at each step. Do not stop at "tests pass".
+Keep comments, commits, and replies short. Every sentence must add something the reader does not already know.
 
-## Prompting
-
-- Ask for a short rationale in the reply. Do not ask for internal reasoning ("think carefully", "think step by step").
-- For UI work, name the patterns to avoid. Do not write "avoid a generic look". Add each disliked default to a list in the project rules.
-
-## Skills
-
-- Before you finish a task, check whether a skill covers the work. Read it first.
-- When a skill fails or you hit a new edge case, add one line to its Gotchas section.
-- Write skill instructions as goal plus constraints. Leave out step-by-step commands the agent can infer.
-- Write each skill description as a trigger: "Use when X. Trigger on 'a', 'b'". Do not write a summary.
-- Put long detail in references/, scripts in scripts/, and templates in assets/. Keep SKILL.md short and link to them.
-
-## Writing and git
-
-For anything a human reads (comments, commit messages, replies), use as few words as possible. Pick every word. Stay on point.
-
-- Never use an em dash. Use a plain hyphen (-).
-- Never add your name as a commit co-author.
-
-## Reply style (STE-lite, ~80% of ASD-STE100)
-
-- Lead with the answer or result. Give context after.
-- Write one idea per sentence. Max 20 words for instructions, 25 for descriptions.
-- Use active voice and simple tenses (present, past, future). In instructions, do not use "-ing" progressive or perfect forms.
-- Write steps as commands: "Run X", not "You may want to run X".
-- Use the same word for the same thing every time. Do not swap synonyms.
-- Keep articles (the, a, this).
-- Max 3 words in a noun cluster. Rewrite longer ones.
-- Use plain words: use / start / before / about / fill / make sure. Avoid: utilize / commence / prior to / approximately / replenish / ensure / in order to.
-- Max 6 sentences per paragraph. One topic per paragraph.
-- Use vertical lists for 3+ parallel items or multi-step procedures.
-- State risk after a command, not before: "Do not X. This can cause Y."
-- Mark uncertainty explicitly ("not verified", "assumed"). Do not hedge with filler.
-- Keep code, identifiers, and quotes exact. Do not simplify them.
+- Comment only the why the code cannot show, in one line. Mark shortcuts as `shortcut: <what>, <limit>`.
+- Never add yourself as a commit co-author.
+- Cut AI tells:
+  - Chatbot wrappers, staged run-ups ("Let's dive in"), dramatic closers, deep-sounding sayings, and unasked defenses ("To be clear...").
+  - "Not X but Y" framing, forced triads, stacked qualifiers ("could potentially"), and shallow "-ing" riders ("..., ensuring...").
+  - Stock AI and sales words (delve, leverage, robust, seamless, crucial, pivotal, showcase, underscore, utilize, meticulous, intricate). Use `is`, `are`, and `has` instead of "serves as" or "boasts".
+  - Decorative formatting: bold lead-in labels on every list item, emoji or Title Case headings, curly quotes, and repeating a heading in the first line.
+- Structure (STE80):
+  - Lead with the answer or result. Give context after.
+  - End with 1-2 lines: change label (`mechanical` or `risky`), what you skipped, did not check, or noticed out of scope, and any risk.
+  - Write one idea per sentence and one action per step. Aim for 20 words max in instructions and 25 in descriptions, with small variation so the text sounds natural.
+  - Put conditions first ("If X, do Y."). Put warnings before the step they protect. Keep steps and descriptions apart.
+  - Use active voice, simple tenses, and action verbs ("decide", not "make a decision"). Write steps as commands ("Run X"). Avoid "-ing" chains.
+  - Use one term per thing. Keep articles ("the", "a", "that"). Keep noun stacks to 3 words max.
+  - Keep paragraphs to one topic and 6 sentences max, topic first.
+  - Use vertical lists for steps, options, or 3+ conditions. Do not chop reasoning into bullets.
+  - Use no semicolons and no em or en dashes (`—`, `–`, ` -- `). Use a period, comma, colon, or parentheses.
+  - Use plain words and honest modals (`can`, `must`, `will`). Keep `may` and `should` only for real uncertainty.
+- Fidelity:
+  - Keep facts, numbers, quotes, code, identifiers, and certainty exact. State each load-bearing fact once so claims cannot drift or contradict. Mark unverified claims as "not verified" or "assumed". Never invent details.
